@@ -7,7 +7,7 @@ locals {
   oidc_host  = "token.actions.githubusercontent.com"
 
   # This repo uses GitHub's immutable OIDC subject (owner@id/repo@id), which survives
-  # renames/transfers; see `gh api repos/giarri/anna-orobie/actions/oidc/customization/sub`.
+  # renames/transfers; see `gh api repos/giarri/orobie/actions/oidc/customization/sub`.
   oidc_sub_prefix = "repo:giarri@100694500/anna-orobie@1319643293"
 }
 

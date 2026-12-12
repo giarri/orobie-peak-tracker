@@ -114,16 +114,17 @@ PLAIN_ELEVATION_M = 400
 # the map underneath).
 # --------------------------------------------------------------------------
 
+
 def lonlat_to_tile(lon, lat, zoom):
     lat_rad = math.radians(lat)
-    n = 2.0 ** zoom
+    n = 2.0**zoom
     x = (lon + 180.0) / 360.0 * n
     y = (1.0 - math.log(math.tan(lat_rad) + 1 / math.cos(lat_rad)) / math.pi) / 2.0 * n
     return x, y
 
 
 def tile_to_lonlat(x, y, zoom):
-    n = 2.0 ** zoom
+    n = 2.0**zoom
     lon = x / n * 360.0 - 180.0
     lat_rad = math.atan(math.sinh(math.pi * (1 - 2 * y / n)))
     return lon, math.degrees(lat_rad)
@@ -155,12 +156,17 @@ class Raster:
 # the assignment/semicolon and parse the rest as JSON.
 # --------------------------------------------------------------------------
 
+
 def load_js_assignment(path):
     # Strip `//` comment lines first: data/peaks.js documents its coordinate
     # source in a comment containing "natural=peak", which would otherwise
     # be mistaken for the assignment's "=" if we split on the first "=" in
     # the raw file.
-    code_lines = [line for line in path.read_text().splitlines() if not line.strip().startswith("//")]
+    code_lines = [
+        line
+        for line in path.read_text().splitlines()
+        if not line.strip().startswith("//")
+    ]
     payload = "\n".join(code_lines).split("=", 1)[1].strip().rstrip(";")
     return json.loads(payload)
 
@@ -178,6 +184,7 @@ def load_province_union():
 # --------------------------------------------------------------------------
 # Step 2: fetch and stitch the elevation raster.
 # --------------------------------------------------------------------------
+
 
 def fetch_elevation_raster(clip_region, zoom=ELEVATION_ZOOM):
     minlon, minlat, maxlon, maxlat = clip_region.bounds
@@ -203,26 +210,34 @@ def fetch_elevation_raster(clip_region, zoom=ELEVATION_ZOOM):
                     img = Image.open(io.BytesIO(resp.content)).convert("RGB")
                     arr = np.array(img, dtype=np.float32)
                     # Terrarium encoding: https://github.com/tilezen/joerd/blob/master/docs/formats.md
-                    elevation = arr[:, :, 0] * 256 + arr[:, :, 1] + arr[:, :, 2] / 256 - 32768
+                    elevation = (
+                        arr[:, :, 0] * 256 + arr[:, :, 1] + arr[:, :, 2] / 256 - 32768
+                    )
                     return tx, ty, elevation
             except requests.RequestException:
                 pass
-        print(f"[elevation] WARNING: failed to fetch tile {tx},{ty}, using flat 0m", file=sys.stderr)
+        print(
+            f"[elevation] WARNING: failed to fetch tile {tx},{ty}, using flat 0m",
+            file=sys.stderr,
+        )
         return tx, ty, np.zeros((256, 256), dtype=np.float32)
 
     tasks = [(tx, ty) for ty in range(y0, y1) for tx in range(x0, x1)]
     with ThreadPoolExecutor(max_workers=16) as pool:
         for tx, ty, elevation in pool.map(fetch_tile, tasks):
             px, py = (tx - x0) * 256, (ty - y0) * 256
-            mosaic[py:py + 256, px:px + 256] = elevation
+            mosaic[py : py + 256, px : px + 256] = elevation
 
-    print(f"[elevation] mosaic {mosaic.shape}, range {mosaic.min():.0f}m-{mosaic.max():.0f}m")
+    print(
+        f"[elevation] mosaic {mosaic.shape}, range {mosaic.min():.0f}m-{mosaic.max():.0f}m"
+    )
     return Raster(mosaic, zoom, x0, y0)
 
 
 # --------------------------------------------------------------------------
 # Step 3: watershed segmentation.
 # --------------------------------------------------------------------------
+
 
 def compute_watershed(raster, peaks, clip_region):
     """
@@ -282,20 +297,28 @@ def compute_watershed(raster, peaks, clip_region):
                 row, col = r0 + local_row, c0 + local_col
             # 3x3 dilation: a single-pixel seed is fragile against
             # resampling/rounding; a small blob survives reliably.
-            markers[max(0, row - 1):row + 2, max(0, col - 1):col + 2] = peak["id"]
+            markers[max(0, row - 1) : row + 2, max(0, col - 1) : col + 2] = peak["id"]
         else:
-            print(f"[watershed] WARNING: {peak['name']} falls outside the raster", file=sys.stderr)
+            print(
+                f"[watershed] WARNING: {peak['name']} falls outside the raster",
+                file=sys.stderr,
+            )
 
     mask = np.zeros((h, w), dtype=np.uint8)
-    polys = clip_region.geoms if clip_region.geom_type == "MultiPolygon" else [clip_region]
+    polys = (
+        clip_region.geoms if clip_region.geom_type == "MultiPolygon" else [clip_region]
+    )
     rings_px = [
-        np.array([raster.lonlat_to_px(lon, lat) for lon, lat in poly.exterior.coords], dtype=np.int32)
+        np.array(
+            [raster.lonlat_to_px(lon, lat) for lon, lat in poly.exterior.coords],
+            dtype=np.int32,
+        )
         for poly in polys
     ]
     cv2.fillPoly(mask, rings_px, 1)
     # Stop the flood at the plain's edge (see PLAIN_ELEVATION_M) rather than
     # letting it run downhill all the way to the province boundary.
-    mask &= (raster.mosaic > PLAIN_ELEVATION_M)
+    mask &= raster.mosaic > PLAIN_ELEVATION_M
 
     labels = watershed(-raster.mosaic, markers=markers, mask=mask)
     print(f"[watershed] {len(np.unique(labels)) - 1} catchments computed (+background)")
@@ -305,6 +328,7 @@ def compute_watershed(raster, peaks, clip_region):
 # --------------------------------------------------------------------------
 # Step 4-5: vectorize + fix up topology.
 # --------------------------------------------------------------------------
+
 
 def vectorize_labels(labels, raster, peaks, clip_region):
     """
@@ -332,7 +356,7 @@ def vectorize_labels(labels, raster, peaks, clip_region):
     (Verified by dense point-sampling a known-bad area: ~3.5% gap rate
     before this fix, 0% after.)
     """
-    deg_per_px = (360.0 / (2.0 ** raster.zoom)) / 256.0
+    deg_per_px = (360.0 / (2.0**raster.zoom)) / 256.0
     overlap_px = 1.5
     buffer_deg = deg_per_px * overlap_px
     simplify_deg = buffer_deg * 0.6  # comfortably under the buffer, see above
@@ -342,17 +366,27 @@ def vectorize_labels(labels, raster, peaks, clip_region):
         peak_id = peak["id"]
         label_mask = (labels == peak_id).astype(np.uint8)
         if label_mask.sum() < 4:
-            print(f"[vectorize] WARNING: {peak['name']} got no catchment pixels, skipping", file=sys.stderr)
+            print(
+                f"[vectorize] WARNING: {peak['name']} got no catchment pixels, skipping",
+                file=sys.stderr,
+            )
             continue
 
-        contours, _ = cv2.findContours(label_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        contours, _ = cv2.findContours(
+            label_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        )
         if not contours:
-            print(f"[vectorize] WARNING: {peak['name']} produced no contour, skipping", file=sys.stderr)
+            print(
+                f"[vectorize] WARNING: {peak['name']} produced no contour, skipping",
+                file=sys.stderr,
+            )
             continue
         contour = max(contours, key=cv2.contourArea)
 
         pixel_points = contour.reshape(-1, 2)
-        lonlat_points = [raster.px_to_lonlat(float(px), float(py)) for px, py in pixel_points]
+        lonlat_points = [
+            raster.px_to_lonlat(float(px), float(py)) for px, py in pixel_points
+        ]
         if lonlat_points[0] != lonlat_points[-1]:
             lonlat_points.append(lonlat_points[0])
 
@@ -364,12 +398,18 @@ def vectorize_labels(labels, raster, peaks, clip_region):
             poly = poly.intersection(clip_region)
             poly = poly.simplify(simplify_deg, preserve_topology=True)
         except Exception as exc:  # shapely can throw on pathological geometry
-            print(f"[vectorize] WARNING: {peak['name']} geometry error: {exc}", file=sys.stderr)
+            print(
+                f"[vectorize] WARNING: {peak['name']} geometry error: {exc}",
+                file=sys.stderr,
+            )
             continue
 
         poly = _polygonal_parts_only(poly)
         if poly is None or poly.is_empty:
-            print(f"[vectorize] WARNING: {peak['name']} ended up empty, skipping", file=sys.stderr)
+            print(
+                f"[vectorize] WARNING: {peak['name']} ended up empty, skipping",
+                file=sys.stderr,
+            )
             continue
 
         cells[peak_id] = poly
@@ -393,6 +433,7 @@ def _polygonal_parts_only(geom):
 # Step 6: subtract lakes.
 # --------------------------------------------------------------------------
 
+
 def fetch_lake_polygon(relation_id, label):
     """Fetch an OSM water relation's outer ways from Overpass and assemble
     them into a polygon. Multipolygon water relations are typically a set
@@ -400,7 +441,9 @@ def fetch_lake_polygon(relation_id, label):
     rings, so we merge them into lines and let shapely's `polygonize`
     find the closed ring(s)."""
     query = f"[out:json][timeout:90];relation({relation_id});out geom;"
-    headers = {"User-Agent": "anna-orobie-map/1.0 (personal hobby project, cell generator script)"}
+    headers = {
+        "User-Agent": "orobie-map/1.0 (personal hobby project, cell generator script)"
+    }
 
     # Overpass's public instance is a shared, rate-limited service and
     # routinely returns 504/timeout under load -- retry with backoff
@@ -409,28 +452,48 @@ def fetch_lake_polygon(relation_id, label):
     for attempt in range(5):
         try:
             resp = requests.post(
-                "https://overpass-api.de/api/interpreter", data={"data": query}, headers=headers, timeout=120
+                "https://overpass-api.de/api/interpreter",
+                data={"data": query},
+                headers=headers,
+                timeout=120,
             )
             resp.raise_for_status()
             element = resp.json()["elements"][0]
             break
         except (requests.RequestException, IndexError, KeyError) as exc:
             wait = 5 * (attempt + 1)
-            print(f"[lakes] {label}: Overpass request failed ({exc}), retrying in {wait}s...", file=sys.stderr)
+            print(
+                f"[lakes] {label}: Overpass request failed ({exc}), retrying in {wait}s...",
+                file=sys.stderr,
+            )
             time.sleep(wait)
     if element is None:
-        raise RuntimeError(f"could not fetch {label} (relation {relation_id}) from Overpass after retries")
+        raise RuntimeError(
+            f"could not fetch {label} (relation {relation_id}) from Overpass after retries"
+        )
 
-    outer_ways = [m for m in element["members"] if m.get("role") == "outer" and m.get("type") == "way"]
-    segments = [[(p["lon"], p["lat"]) for p in m["geometry"]] for m in outer_ways if m.get("geometry")]
+    outer_ways = [
+        m
+        for m in element["members"]
+        if m.get("role") == "outer" and m.get("type") == "way"
+    ]
+    segments = [
+        [(p["lon"], p["lat"]) for p in m["geometry"]]
+        for m in outer_ways
+        if m.get("geometry")
+    ]
 
     merged = unary_union([LineString(s) for s in segments])
     polys = list(polygonize(merged))
     if not polys:
-        raise ValueError(f"could not assemble a closed polygon for {label} (relation {relation_id})")
+        raise ValueError(
+            f"could not assemble a closed polygon for {label} (relation {relation_id})"
+        )
 
     polys.sort(key=lambda p: -p.area)
-    print(f"[lakes] {label}: assembled from {len(segments)} way segments into {len(polys)} ring(s)")
+    print(
+        f"[lakes] {label}: assembled from {len(segments)} way segments into {len(polys)} ring(s)"
+    )
     return unary_union(polys)
 
 
@@ -453,6 +516,7 @@ def subtract_lakes(cells):
 # Step 7: write data/cells.js.
 # --------------------------------------------------------------------------
 
+
 def round_coords(coords, ndigits=5):
     if isinstance(coords[0], (list, tuple)):
         return [round_coords(c, ndigits) for c in coords]
@@ -469,7 +533,9 @@ def write_cells_js(cells):
     body = "window.CELLS = " + json.dumps(out, separators=(",", ":")) + ";\n"
     CELLS_JS.write_text(body)
     size_kb = len(body) / 1024
-    print(f"[write] {CELLS_JS.relative_to(REPO_ROOT)}: {len(out)} cells, {size_kb:.0f} KB")
+    print(
+        f"[write] {CELLS_JS.relative_to(REPO_ROOT)}: {len(out)} cells, {size_kb:.0f} KB"
+    )
 
 
 # --------------------------------------------------------------------------
@@ -477,6 +543,7 @@ def write_cells_js(cells):
 # part of the normal run; call with --verify to double check a rebuild
 # didn't reintroduce the gap bug.
 # --------------------------------------------------------------------------
+
 
 def verify_no_gaps(cells, clip_region, samples_per_axis=150):
     minlon, minlat, maxlon, maxlat = clip_region.bounds
@@ -497,8 +564,10 @@ def verify_no_gaps(cells, clip_region, samples_per_axis=150):
                 gap += 1
             elif hits > 1:
                 overlap += 1
-    print(f"[verify] {total} in-region samples: gaps={gap} ({100 * gap / total:.2f}%), "
-          f"overlaps={overlap} ({100 * overlap / total:.2f}%)")
+    print(
+        f"[verify] {total} in-region samples: gaps={gap} ({100 * gap / total:.2f}%), "
+        f"overlaps={overlap} ({100 * overlap / total:.2f}%)"
+    )
 
 
 def main():
@@ -508,8 +577,10 @@ def main():
     lons = [p["lon"] for p in peaks]
     lats = [p["lat"] for p in peaks]
     peaks_bbox = box(
-        min(lons) - BBOX_PAD_DEG, min(lats) - BBOX_PAD_DEG,
-        max(lons) + BBOX_PAD_DEG, max(lats) + BBOX_PAD_DEG,
+        min(lons) - BBOX_PAD_DEG,
+        min(lats) - BBOX_PAD_DEG,
+        max(lons) + BBOX_PAD_DEG,
+        max(lats) + BBOX_PAD_DEG,
     )
     clip_region = province_union.intersection(peaks_bbox)
 

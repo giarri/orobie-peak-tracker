@@ -1,4 +1,4 @@
-# Le Orobie di Anna
+# Orobie Peak Tracker
 
 Interactive map of 98 summits across the Alpi Orobie and Prealpi, spanning the provinces of Como, Lecco, Sondrio and Bergamo. Each mountain is drawn as its real catchment area — a watershed segmentation computed from actual elevation data, seeded at the summit, so the boundary with the next mountain over runs along the valley floor between them rather than an abstract straight line. Clicking anywhere in a mountain's territory to mark the peak climbed.
 
@@ -80,7 +80,7 @@ Without this, "climbed" status is saved only in the current browser (`localStora
 
 AWS Console → S3 → Create bucket.
 
-- Bucket name: something globally unique, e.g. `anna-orobie-climbed`
+- Bucket name: something globally unique, e.g. `orobie-climbed`
 - Region: pick one close to you, e.g. `eu-central-1` (Frankfurt)
 - **Uncheck** "Block all public access" (the one JSON object needs to be publicly readable)
 - Acknowledge the warning, create bucket
@@ -125,9 +125,9 @@ Bucket → Permissions → Bucket policy → paste (replace `BUCKET_NAME`):
 
 AWS Console → Cognito → Identity pools → Create identity pool.
 
-- Name: `anna-orobie-pool`
+- Name: `orobie-pool`
 - Under "Guest access", enable "Allow unauthenticated identities"
-- Create pool — this generates an **unauthenticated IAM role** (e.g. `Cognito_anna_orobie_poolUnauth_Role`)
+- Create pool — this generates an **unauthenticated IAM role** (e.g. `Cognito_orobie_poolUnauth_Role`)
 - Note the **Identity pool ID** shown after creation (looks like `eu-central-1:xxxxxxxx-xxxx-...`)
 
 ### 5. Restrict the unauthenticated role to just this one object
@@ -155,7 +155,7 @@ This means: anyone visiting the site can overwrite `climbed-status.json` — not
 window.AWS_CONFIG = {
   region: "eu-central-1",
   identityPoolId: "eu-central-1:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-  bucket: "anna-orobie-climbed",
+  bucket: "orobie-climbed",
   key: "climbed-status.json"
 };
 ```
@@ -180,8 +180,8 @@ This step can't be scripted — Google doesn't expose OAuth client creation via 
 ### 2. Create an authenticated IAM role
 
 ```
-aws iam create-role --role-name anna_orobie_pool_auth \
-  --description "Authenticated (Google) Cognito role for anna-orobie climbed-status.json sync" \
+aws iam create-role --role-name orobie_pool_auth \
+  --description "Authenticated (Google) Cognito role for orobie climbed-status.json sync" \
   --assume-role-policy-document '{
     "Version": "2012-10-17",
     "Statement": [{
@@ -195,7 +195,7 @@ aws iam create-role --role-name anna_orobie_pool_auth \
     }]
   }'
 
-aws iam put-role-policy --role-name anna_orobie_pool_auth \
+aws iam put-role-policy --role-name orobie_pool_auth \
   --policy-name S3UserClimbedStatus \
   --policy-document '{
     "Version": "2012-10-17",
@@ -214,14 +214,14 @@ aws iam put-role-policy --role-name anna_orobie_pool_auth \
 ```
 aws cognito-identity update-identity-pool \
   --identity-pool-id IDENTITY_POOL_ID \
-  --identity-pool-name anna_orobie_pool \
+  --identity-pool-name orobie_pool \
   --allow-unauthenticated-identities \
   --supported-login-providers accounts.google.com=GOOGLE_CLIENT_ID \
   --region REGION
 
 aws cognito-identity set-identity-pool-roles \
   --identity-pool-id IDENTITY_POOL_ID \
-  --roles authenticated=arn:aws:iam::ACCOUNT_ID:role/anna_orobie_pool_auth,unauthenticated=arn:aws:iam::ACCOUNT_ID:role/anna_orobie_pool_unauth \
+  --roles authenticated=arn:aws:iam::ACCOUNT_ID:role/orobie_pool_auth,unauthenticated=arn:aws:iam::ACCOUNT_ID:role/orobie_pool_unauth \
   --region REGION
 ```
 
@@ -248,14 +248,14 @@ terraform apply
 terraform output aws_config   # values for aws-config.js
 ```
 
-State lives in the private, versioned `anna-orobie-tfstate` S3 bucket (native locking). The non-secret config values are also stored as repo variables (`AWS_REGION`, `S3_BUCKET`, `S3_KEY`, `COGNITO_IDENTITY_POOL_ID`, `GOOGLE_CLIENT_ID`).
+State lives in the private, versioned `orobie-tfstate` S3 bucket (native locking). The non-secret config values are also stored as repo variables (`AWS_REGION`, `S3_BUCKET`, `S3_KEY`, `COGNITO_IDENTITY_POOL_ID`, `GOOGLE_CLIENT_ID`).
 
 ### CI (`.github/workflows/terraform.yml`)
 
 No AWS keys are stored in GitHub; the workflow uses OIDC to assume IAM roles defined in `infra/ci.tf`:
 
-- **Pull requests** run `terraform plan` as `anna_orobie_gha_plan` (`ReadOnlyAccess`, only assumable from `pull_request` runs of this repo; fork PRs get no OIDC token).
-- **Pushes to `main`** run `terraform apply` as `anna_orobie_gha_apply`, which only the `production` GitHub environment can assume. That environment requires a reviewer's approval and only deploys from `main`. The role can't edit itself or the plan role.
+- **Pull requests** run `terraform plan` as `orobie_gha_plan` (`ReadOnlyAccess`, only assumable from `pull_request` runs of this repo; fork PRs get no OIDC token).
+- **Pushes to `main`** run `terraform apply` as `orobie_gha_apply`, which only the `production` GitHub environment can assume. That environment requires a reviewer's approval and only deploys from `main`. The role can't edit itself or the plan role.
 
 The role ARNs are the repo variables `AWS_PLAN_ROLE_ARN` and `AWS_APPLY_ROLE_ARN`. Changes to `ci.tf` itself (the CI roles) need a local `terraform apply`.
 

@@ -20,7 +20,7 @@
     banner.innerHTML = `
       <span class="install-banner-icon">⛰️</span>
       <div class="install-banner-text">
-        <strong>Installa Le Orobie di Anna</strong>
+        <strong>Installa Orobie Peak Tracker</strong>
         <span>${ios ? 'Tocca Condividi, poi “Aggiungi a Home”' : 'Aggiungila alla home per usarla come un’app'}</span>
       </div>
       ${ios ? '' : '<button id="install-accept" type="button">Installa</button>'}
